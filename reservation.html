@@ -1,0 +1,60 @@
+# 그린오토세차 실매장 운영용 웹사이트
+
+## 1. 반드시 수정할 파일: `config.js`
+
+다음 값을 실제 매장 정보로 변경합니다.
+
+- `phone`, `smsPhone`: 대표 전화번호
+- `address`: 실제 주소
+- `mapUrl`: 네이버 지도에서 매장 공유 링크 복사
+- `businessHours`: 평일·주말 영업시간과 휴무일
+- `closedWeekdays`: 휴무 요일(일요일 0, 월요일 1 ... 토요일 6)
+- `availableTimes`: 예약 가능한 시간
+- `siteUrl`: Netlify 또는 GitHub Pages 배포 주소
+- `googleScriptUrl`: Google Apps Script 웹 앱 주소
+
+## 2. 가격과 서비스 수정
+
+- `index.html`: 메인 가격표
+- `services.html`: 상세 가격, 작업 범위, 예상 시간
+
+현재 가격과 후기, 주소, 전화번호는 예시입니다. 그대로 운영하지 마세요.
+
+## 3. 구글시트 예약 연결
+
+1. Google Sheets에서 새 스프레드시트를 만듭니다.
+2. `확장 프로그램 → Apps Script`를 엽니다.
+3. `apps-script.gs` 내용을 붙여넣습니다.
+4. `배포 → 새 배포 → 웹 앱`을 선택합니다.
+5. 실행 사용자: 본인 / 액세스 권한: 모든 사용자로 설정합니다.
+6. 생성된 `/exec` URL을 `config.js`의 `googleScriptUrl`에 입력합니다.
+7. 예약 페이지에서 실제 테스트 예약을 한 건 제출합니다.
+
+## 4. 무료 배포
+
+### Netlify
+압축을 푼 `green-auto-carwash` 폴더를 Netlify Drop에 업로드하면 됩니다.
+
+### GitHub Pages
+저장소 루트에 모든 파일을 업로드하고 Settings → Pages에서 main 브랜치를 배포합니다.
+
+## 5. QR 인쇄
+
+1. 배포 후 `config.js`의 `siteUrl`을 실제 주소로 변경합니다.
+2. 사이트에서 `/qr.html`을 엽니다.
+3. 휴대전화로 QR 접속을 테스트합니다.
+4. `인쇄하기`를 눌러 매장 안내판, 명함, 전단지에 사용합니다.
+
+## 6. 실제 사진 교체
+
+`assets/gallery-1.svg`~`gallery-6.svg`를 실제 사진 JPG 또는 WebP로 교체하고, HTML의 파일명도 수정합니다. 가로 1200px 이상, 파일당 500KB 이하를 권장합니다.
+
+## 7. 운영 전 최종 점검
+
+- 전화·문자·지도 버튼 테스트
+- 모바일 화면 테스트
+- 구글시트 예약 저장 테스트
+- 잘못된 날짜와 휴무일 검증
+- 가격·환불·취소 기준 확인
+- 개인정보 처리 안내의 사업자 정보와 보유 기간 수정
+- QR코드 실제 접속 테스트

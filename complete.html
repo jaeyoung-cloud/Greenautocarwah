@@ -1,0 +1,70 @@
+/**
+ * 그린오토세차 예약 → Google Sheets
+ * 스프레드시트에 연결된 Apps Script에 붙여넣고 웹 앱으로 배포하세요.
+ */
+const SHEET_NAME = '예약목록';
+const TIMEZONE = 'Asia/Seoul';
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    const data = JSON.parse((e.postData && e.postData.contents) || '{}');
+    validate(data);
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName(SHEET_NAME);
+    if (!sheet) sheet = ss.insertSheet(SHEET_NAME);
+    ensureHeader(sheet);
+
+    const reservationId = createReservationId();
+    sheet.appendRow([
+      reservationId,
+      Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd HH:mm:ss'),
+      safe(data.name), safe(data.phone), safe(data.car_type), safe(data.license_plate),
+      safe(data.service), safe(data.date), safe(data.time), safe(data.note),
+      safe(data.consent), '신규접수', '', safe(data.pageUrl)
+    ]);
+
+    return json({ success: true, reservationId: reservationId });
+  } catch (error) {
+    return json({ success: false, error: String(error.message || error) });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}
+
+function doGet() {
+  return json({ success: true, service: 'Green Auto Car Wash Booking API' });
+}
+
+function ensureHeader(sheet) {
+  if (sheet.getLastRow() !== 0) return;
+  sheet.appendRow(['접수번호','접수일시','이름','연락처','차종','차량번호','서비스','예약날짜','예약시간','요청사항','개인정보동의','상태','관리자메모','접수페이지']);
+  sheet.setFrozenRows(1);
+  sheet.getRange(1,1,1,14).setFontWeight('bold').setBackground('#147a52').setFontColor('#ffffff');
+  sheet.autoResizeColumns(1,14);
+}
+
+function validate(data) {
+  const required = ['name','phone','car_type','license_plate','service','date','time','consent'];
+  const missing = required.filter(k => !String(data[k] || '').trim());
+  if (missing.length) throw new Error('필수 입력값 누락: ' + missing.join(', '));
+  if (!/^010-\d{3,4}-\d{4}$/.test(String(data.phone))) throw new Error('연락처 형식이 올바르지 않습니다.');
+  if (String(data.note || '').length > 500) throw new Error('요청사항이 너무 깁니다.');
+}
+
+function createReservationId() {
+  const date = Utilities.formatDate(new Date(), TIMEZONE, 'yyyyMMdd');
+  const random = Math.floor(1000 + Math.random() * 9000);
+  return 'GA-' + date + '-' + random;
+}
+
+function safe(value) {
+  const text = String(value || '').trim();
+  return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+function json(data) {
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}

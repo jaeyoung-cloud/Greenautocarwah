@@ -1,0 +1,183 @@
+'use strict';
+
+const CONFIG = window.STORE_CONFIG || {};
+
+function qs(selector, root = document) { return root.querySelector(selector); }
+function qsa(selector, root = document) { return [...root.querySelectorAll(selector)]; }
+
+function applyStoreConfig() {
+  qsa('[data-store-name]').forEach(el => el.textContent = CONFIG.storeName || '그린오토세차');
+  qsa('[data-store-phone]').forEach(el => el.textContent = CONFIG.phone || '전화번호 미설정');
+  qsa('[data-store-address]').forEach(el => el.textContent = CONFIG.address || '주소 미설정');
+  qsa('[data-hours-weekday]').forEach(el => el.textContent = CONFIG.businessHours?.weekday || '-');
+  qsa('[data-hours-weekend]').forEach(el => el.textContent = CONFIG.businessHours?.weekend || '-');
+  qsa('[data-hours-closed]').forEach(el => el.textContent = CONFIG.businessHours?.closedText || '-');
+
+  qsa('[data-action="call"]').forEach(el => el.href = `tel:${String(CONFIG.phone || '').replace(/[^0-9+]/g, '')}`);
+  qsa('[data-action="sms"]').forEach(el => el.href = `sms:${CONFIG.smsPhone || ''}?body=${encodeURIComponent('그린오토세차 예약 문의드립니다.')}`);
+  qsa('[data-action="map"]').forEach(el => el.href = CONFIG.mapUrl || '#');
+  qsa('[data-action="kakao"]').forEach(el => {
+    if (CONFIG.kakaoUrl) el.href = CONFIG.kakaoUrl;
+    else el.hidden = true;
+  });
+}
+
+function setupNavigation() {
+  const button = qs('#menuButton');
+  const menu = qs('#navMenu');
+  if (!button || !menu) return;
+  button.addEventListener('click', () => {
+    const open = menu.classList.toggle('open');
+    button.setAttribute('aria-expanded', String(open));
+  });
+}
+
+function formatPhone(input) {
+  const value = input.value.replace(/\D/g, '').slice(0, 11);
+  if (value.length < 4) input.value = value;
+  else if (value.length < 8) input.value = `${value.slice(0, 3)}-${value.slice(3)}`;
+  else input.value = `${value.slice(0, 3)}-${value.slice(3, 7)}-${value.slice(7)}`;
+}
+
+function setupReservationForm() {
+  const form = qs('#reservationForm');
+  if (!form) return;
+
+  const dateInput = qs('#reservationDate');
+  const timeSelect = qs('#reservationTime');
+  const phoneInput = qs('#phone');
+  const submitButton = qs('#submitButton');
+  const formMessage = qs('#formMessage');
+
+  const today = new Date();
+  const yyyy = today.getFullYear();
+  const mm = String(today.getMonth() + 1).padStart(2, '0');
+  const dd = String(today.getDate()).padStart(2, '0');
+  dateInput.min = `${yyyy}-${mm}-${dd}`;
+
+  function populateTimes() {
+    timeSelect.innerHTML = '<option value="">시간을 선택하세요</option>';
+    (CONFIG.availableTimes || []).forEach(time => {
+      const option = document.createElement('option');
+      option.value = time;
+      option.textContent = time;
+      timeSelect.appendChild(option);
+    });
+  }
+  populateTimes();
+
+  dateInput.addEventListener('change', () => {
+    const selected = new Date(`${dateInput.value}T12:00:00`);
+    if ((CONFIG.closedWeekdays || []).includes(selected.getDay())) {
+      dateInput.setCustomValidity('선택한 날짜는 정기 휴무일입니다.');
+      showMessage('선택한 날짜는 정기 휴무일입니다.', 'error');
+    } else {
+      dateInput.setCustomValidity('');
+      showMessage('', '');
+    }
+  });
+
+  phoneInput?.addEventListener('input', () => formatPhone(phoneInput));
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+
+    if (!CONFIG.googleScriptUrl || CONFIG.googleScriptUrl.includes('YOUR_GOOGLE')) {
+      showMessage('운영자가 config.js에 Google Apps Script 주소를 설정해야 합니다.', 'error');
+      return;
+    }
+
+    submitButton.disabled = true;
+    submitButton.textContent = '예약 접수 중...';
+
+    const data = Object.fromEntries(new FormData(form).entries());
+    data.userAgent = navigator.userAgent;
+    data.pageUrl = location.href;
+    data.submittedAt = new Date().toISOString();
+
+    try {
+      const response = await fetch(CONFIG.googleScriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(data),
+        redirect: 'follow'
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error || '예약 저장 실패');
+
+      sessionStorage.setItem('reservationResult', JSON.stringify({
+        reservationId: result.reservationId,
+        name: data.name,
+        date: data.date,
+        time: data.time,
+        service: data.service
+      }));
+      location.href = 'complete.html';
+    } catch (error) {
+      console.error(error);
+      showMessage('예약 저장에 실패했습니다. 전화 또는 문자로 문의해 주세요.', 'error');
+      submitButton.disabled = false;
+      submitButton.textContent = '예약 신청하기';
+    }
+  });
+
+  function showMessage(message, type) {
+    formMessage.textContent = message;
+    formMessage.className = `form-message ${type || ''}`;
+  }
+}
+
+function setupCompletePage() {
+  const box = qs('#reservationSummary');
+  if (!box) return;
+  const raw = sessionStorage.getItem('reservationResult');
+  if (!raw) {
+    box.innerHTML = '<p>예약 정보가 없습니다. 예약 페이지에서 다시 신청해 주세요.</p>';
+    return;
+  }
+  const data = JSON.parse(raw);
+  box.innerHTML = `
+    <dl class="summary-list">
+      <div><dt>접수번호</dt><dd>${escapeHtml(data.reservationId || '-')}</dd></div>
+      <div><dt>예약자</dt><dd>${escapeHtml(data.name || '-')}</dd></div>
+      <div><dt>예약일시</dt><dd>${escapeHtml(data.date || '-')} ${escapeHtml(data.time || '')}</dd></div>
+      <div><dt>서비스</dt><dd>${escapeHtml(data.service || '-')}</dd></div>
+    </dl>`;
+}
+
+function setupGallery() {
+  const lightbox = qs('#lightbox');
+  if (!lightbox) return;
+  const image = qs('#lightboxImage');
+  qsa('.gallery-item').forEach(item => item.addEventListener('click', () => {
+    image.src = item.dataset.image;
+    image.alt = item.dataset.alt || '세차 작업 이미지';
+    lightbox.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }));
+  const close = () => { lightbox.classList.remove('open'); document.body.style.overflow = ''; };
+  qs('#lightboxClose')?.addEventListener('click', close);
+  lightbox.addEventListener('click', event => { if (event.target === lightbox) close(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+}
+
+function setupQrPage() {
+  const image = qs('#qrImage');
+  const urlText = qs('#qrUrl');
+  if (!image || !urlText) return;
+  const target = CONFIG.siteUrl || location.origin;
+  urlText.textContent = target;
+  image.src = `https://api.qrserver.com/v1/create-qr-code/?size=700x700&margin=20&data=${encodeURIComponent(target)}`;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
+}
+
+applyStoreConfig();
+setupNavigation();
+setupReservationForm();
+setupCompletePage();
+setupGallery();
+setupQrPage();
